@@ -8,13 +8,34 @@ $pdo = get_db();
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 
 if ($method === 'GET') {
-    $stmt = $pdo->query(
-        'SELECT id, item_name, category, total_quantity, available_quantity, condition_status, storage_location, updated_at
+    $equipmentStmt = $pdo->query(
+        'SELECT id, item_name, category, total_quantity, available_quantity, reorder_level, condition_status, storage_location, updated_at
          FROM equipment
          ORDER BY item_name ASC'
     );
 
-    respond_json(['equipment' => $stmt->fetchAll()]);
+    $logsStmt = $pdo->query(
+        'SELECT
+            el.id,
+            el.action_type,
+            el.quantity_change,
+            el.borrower_name,
+            el.due_back_at,
+            el.note,
+            el.created_at,
+            e.item_name,
+            p.full_name AS player_name
+         FROM equipment_logs el
+         INNER JOIN equipment e ON e.id = el.equipment_id
+         LEFT JOIN players p ON p.id = el.player_id
+         ORDER BY el.created_at DESC
+         LIMIT 12'
+    );
+
+    respond_json([
+        'equipment' => $equipmentStmt->fetchAll(),
+        'logs' => $logsStmt->fetchAll(),
+    ]);
 }
 
 if ($method === 'POST') {
@@ -25,10 +46,11 @@ if ($method === 'POST') {
         $itemName = trim((string)($body['item_name'] ?? ''));
         $category = trim((string)($body['category'] ?? ''));
         $quantity = (int)($body['total_quantity'] ?? 0);
+        $reorderLevel = (int)($body['reorder_level'] ?? 3);
         $condition = trim((string)($body['condition_status'] ?? 'Good'));
         $location = trim((string)($body['storage_location'] ?? ''));
 
-        if ($itemName === '' || $category === '' || $quantity < 0) {
+        if ($itemName === '' || $category === '' || $quantity < 0 || $reorderLevel < 0) {
             respond_json(['error' => 'Item name, category, and valid quantity are required.'], 422);
         }
 
@@ -38,6 +60,7 @@ if ($method === 'POST') {
                 category,
                 total_quantity,
                 available_quantity,
+                reorder_level,
                 condition_status,
                 storage_location,
                 updated_at
@@ -46,6 +69,7 @@ if ($method === 'POST') {
                 :category,
                 :total_quantity,
                 :available_quantity,
+                :reorder_level,
                 :condition_status,
                 :storage_location,
                 CURRENT_TIMESTAMP
@@ -56,6 +80,7 @@ if ($method === 'POST') {
             ':category' => $category,
             ':total_quantity' => $quantity,
             ':available_quantity' => $quantity,
+            ':reorder_level' => $reorderLevel,
             ':condition_status' => $condition !== '' ? $condition : 'Good',
             ':storage_location' => $location,
         ]);
@@ -68,8 +93,11 @@ if ($method === 'POST') {
 
     if ($action === 'adjust') {
         $equipmentId = (int)($body['equipment_id'] ?? 0);
+        $playerId = isset($body['player_id']) && $body['player_id'] !== '' ? (int)$body['player_id'] : null;
         $change = (int)($body['quantity_change'] ?? 0);
         $adjustmentType = trim((string)($body['adjustment_type'] ?? 'issue'));
+        $borrowerName = trim((string)($body['borrower_name'] ?? ''));
+        $dueBackAt = normalize_datetime_input((string)($body['due_back_at'] ?? ''));
         $note = trim((string)($body['note'] ?? ''));
 
         if ($equipmentId <= 0 || $change <= 0) {
@@ -111,7 +139,7 @@ if ($method === 'POST') {
             ':id' => $equipmentId,
         ]);
 
-        log_equipment_change($pdo, $equipmentId, $actionType, $logChange, $note);
+        log_equipment_change($pdo, $equipmentId, $actionType, $logChange, $note, $playerId, $borrowerName, $dueBackAt);
 
         respond_json(['message' => 'Inventory updated successfully.']);
     }
@@ -121,16 +149,28 @@ if ($method === 'POST') {
 
 respond_json(['error' => 'Method not allowed'], 405);
 
-function log_equipment_change(PDO $pdo, int $equipmentId, string $action, int $quantityChange, string $note): void
+function log_equipment_change(
+    PDO $pdo,
+    int $equipmentId,
+    string $action,
+    int $quantityChange,
+    string $note,
+    ?int $playerId = null,
+    string $borrowerName = '',
+    string $dueBackAt = ''
+): void
 {
     $stmt = $pdo->prepare(
-        'INSERT INTO equipment_logs (equipment_id, action_type, quantity_change, note)
-         VALUES (:equipment_id, :action_type, :quantity_change, :note)'
+        'INSERT INTO equipment_logs (equipment_id, player_id, borrower_name, action_type, quantity_change, due_back_at, note)
+         VALUES (:equipment_id, :player_id, :borrower_name, :action_type, :quantity_change, :due_back_at, :note)'
     );
     $stmt->execute([
         ':equipment_id' => $equipmentId,
+        ':player_id' => $playerId,
+        ':borrower_name' => $borrowerName,
         ':action_type' => $action,
         ':quantity_change' => $quantityChange,
+        ':due_back_at' => $dueBackAt !== '' ? $dueBackAt : null,
         ':note' => $note,
     ]);
 }

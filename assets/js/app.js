@@ -2,36 +2,70 @@ const state = {
     players: [],
     tournaments: [],
     equipment: [],
+    equipmentLogs: [],
+    events: [],
+    posts: [],
+    gallery: [],
+    attendance: [],
     bracketMatches: [],
+    scheduleMatches: [],
+    lastReminderMatchId: null,
 };
 
 const elements = {
     statsGrid: document.getElementById('statsGrid'),
+    leaderboardList: document.getElementById('leaderboardList'),
+    upcomingMatchesList: document.getElementById('upcomingMatchesList'),
+    upcomingEventsList: document.getElementById('upcomingEventsList'),
+    integrationList: document.getElementById('integrationList'),
     lowStockList: document.getElementById('lowStockList'),
     equipmentActivityList: document.getElementById('equipmentActivityList'),
+
     playerList: document.getElementById('playerList'),
+    playerHistoryList: document.getElementById('playerHistoryList'),
     tournamentList: document.getElementById('tournamentList'),
+    tournamentLeaderboardList: document.getElementById('tournamentLeaderboardList'),
     equipmentList: document.getElementById('equipmentList'),
+    equipmentLogList: document.getElementById('equipmentLogList'),
+    eventList: document.getElementById('eventList'),
+    discussionList: document.getElementById('discussionList'),
+    galleryList: document.getElementById('galleryList'),
+    attendanceList: document.getElementById('attendanceList'),
     bracketContainer: document.getElementById('bracketContainer'),
+    bracketSummary: document.getElementById('bracketSummary'),
     toast: document.getElementById('toast'),
 
     entryTournamentSelect: document.getElementById('entryTournamentSelect'),
     entryPlayerSelect: document.getElementById('entryPlayerSelect'),
     generateTournamentSelect: document.getElementById('generateTournamentSelect'),
+    scheduleTournamentSelect: document.getElementById('scheduleTournamentSelect'),
+    scheduleMatchSelect: document.getElementById('scheduleMatchSelect'),
     resultTournamentSelect: document.getElementById('resultTournamentSelect'),
-    bracketViewTournamentSelect: document.getElementById('bracketViewTournamentSelect'),
-    adjustEquipmentSelect: document.getElementById('adjustEquipmentSelect'),
     resultMatchSelect: document.getElementById('resultMatchSelect'),
     resultWinnerSelect: document.getElementById('resultWinnerSelect'),
+    bracketViewTournamentSelect: document.getElementById('bracketViewTournamentSelect'),
+    adjustEquipmentSelect: document.getElementById('adjustEquipmentSelect'),
+    paymentPlayerSelect: document.getElementById('paymentPlayerSelect'),
+    historyPlayerSelect: document.getElementById('historyPlayerSelect'),
+    borrowPlayerSelect: document.getElementById('borrowPlayerSelect'),
+    attendancePlayerSelect: document.getElementById('attendancePlayerSelect'),
+    attendanceEventSelect: document.getElementById('attendanceEventSelect'),
 
     playerForm: document.getElementById('playerForm'),
+    paymentForm: document.getElementById('paymentForm'),
+    playerHistoryForm: document.getElementById('playerHistoryForm'),
     tournamentForm: document.getElementById('tournamentForm'),
     entryForm: document.getElementById('entryForm'),
     bracketGenerateForm: document.getElementById('bracketGenerateForm'),
+    scheduleForm: document.getElementById('scheduleForm'),
     resultForm: document.getElementById('resultForm'),
     bracketViewForm: document.getElementById('bracketViewForm'),
     equipmentForm: document.getElementById('equipmentForm'),
     equipmentAdjustForm: document.getElementById('equipmentAdjustForm'),
+    eventForm: document.getElementById('eventForm'),
+    attendanceForm: document.getElementById('attendanceForm'),
+    discussionForm: document.getElementById('discussionForm'),
+    galleryForm: document.getElementById('galleryForm'),
 };
 
 async function apiGet(url) {
@@ -63,6 +97,31 @@ async function apiPost(url, payload) {
     return data;
 }
 
+function escapeHtml(value) {
+    return String(value ?? '')
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;')
+        .replaceAll("'", '&#39;');
+}
+
+function formatDateTime(value) {
+    if (!value) {
+        return 'Not scheduled';
+    }
+
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) {
+        return value;
+    }
+
+    return date.toLocaleString([], {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+    });
+}
+
 function showToast(message, isError = false) {
     elements.toast.textContent = message;
     elements.toast.classList.add('show');
@@ -71,7 +130,7 @@ function showToast(message, isError = false) {
     setTimeout(() => {
         elements.toast.classList.remove('show');
         elements.toast.classList.remove('error');
-    }, 2400);
+    }, 2600);
 }
 
 function createListItem(html) {
@@ -83,121 +142,197 @@ function createListItem(html) {
 
 function renderStats(summary) {
     elements.statsGrid.innerHTML = '';
-
     const cards = [
-        ['Players', summary.player_count],
+        ['Members', summary.player_count],
+        ['Verified IDs', summary.verified_player_count],
         ['Tournaments', summary.tournament_count],
-        ['Active Events', summary.active_tournaments],
-        ['Gear Units', summary.equipment_total],
+        ['Active Tournaments', summary.active_tournaments],
+        ['Outstanding Fees', `$${summary.outstanding_fees}`],
+        ['Attendance Rate', `${summary.attendance_rate}%`],
         ['Gear Available', summary.equipment_available],
     ];
 
     cards.forEach(([label, value]) => {
         const card = document.createElement('article');
         card.className = 'stat';
-        card.innerHTML = `<div class="stat-label">${label}</div><div class="stat-value">${value}</div>`;
+        card.innerHTML = `<div class="stat-label">${escapeHtml(label)}</div><div class="stat-value">${escapeHtml(value)}</div>`;
         elements.statsGrid.appendChild(card);
     });
 }
 
-function renderLowStock(items) {
-    elements.lowStockList.innerHTML = '';
+function renderSimpleList(target, items, mapFn, emptyMessage) {
+    target.innerHTML = '';
     if (!items.length) {
-        elements.lowStockList.appendChild(createListItem('<span class="muted">No low stock alerts.</span>'));
+        target.appendChild(createListItem(`<span class="muted">${escapeHtml(emptyMessage)}</span>`));
         return;
     }
 
     items.forEach((item) => {
-        elements.lowStockList.appendChild(
-            createListItem(
-                `<strong>${item.item_name}</strong><br><span class="muted">${item.available_quantity}/${item.total_quantity} available</span>`
-            )
-        );
+        target.appendChild(createListItem(mapFn(item)));
     });
 }
 
-function renderEquipmentActivity(logs) {
-    elements.equipmentActivityList.innerHTML = '';
+function renderDashboard(data) {
+    renderStats(data.summary);
 
-    if (!logs.length) {
-        elements.equipmentActivityList.appendChild(createListItem('<span class="muted">No activity yet.</span>'));
-        return;
-    }
+    renderSimpleList(
+        elements.leaderboardList,
+        data.leaderboard,
+        (entry) => {
+            const ratio = entry.win_ratio === null ? 'n/a' : entry.win_ratio;
+            const rally = entry.average_rally_length === null ? 'n/a' : entry.average_rally_length;
+            return `<strong>${escapeHtml(entry.full_name)}</strong><br><span class="muted">${entry.wins}W / ${entry.losses}L | Ratio ${escapeHtml(ratio)} | Avg rally ${escapeHtml(rally)}</span>`;
+        },
+        'No match analytics yet.'
+    );
 
-    logs.forEach((log) => {
-        const sign = log.quantity_change > 0 ? '+' : '';
-        elements.equipmentActivityList.appendChild(
-            createListItem(
-                `<strong>${log.item_name}</strong> <span class="muted">(${log.action_type})</span><br>${sign}${log.quantity_change} units` +
-                    (log.note ? `<br><span class="muted">${log.note}</span>` : '')
-            )
-        );
+    renderSimpleList(
+        elements.upcomingMatchesList,
+        data.upcoming_matches,
+        (match) => `<strong>${escapeHtml(match.tournament_name)}</strong><br>${escapeHtml(match.player1_name || 'TBD')} vs ${escapeHtml(match.player2_name || 'TBD')}<br><span class="muted">${escapeHtml(formatDateTime(match.scheduled_at))}${match.court_name ? ' | ' + escapeHtml(match.court_name) : ''}</span>`,
+        'No scheduled matches yet.'
+    );
+
+    renderSimpleList(
+        elements.upcomingEventsList,
+        data.upcoming_events,
+        (event) => `<strong>${escapeHtml(event.title)}</strong> <span class="pill">${escapeHtml(event.event_type)}</span><br><span class="muted">${escapeHtml(formatDateTime(event.start_at))}${event.location ? ' | ' + escapeHtml(event.location) : ''}</span>`,
+        'No club events scheduled.'
+    );
+
+    renderSimpleList(
+        elements.integrationList,
+        data.integrations,
+        (item) => `<strong>${escapeHtml(item.name)}</strong><br><span class="muted">${escapeHtml(item.status)}</span>`,
+        'No integrations configured.'
+    );
+
+    renderSimpleList(
+        elements.lowStockList,
+        data.low_stock,
+        (item) => `<strong>${escapeHtml(item.item_name)}</strong><br><span class="muted">${item.available_quantity}/${item.total_quantity} available | alert at ${item.reorder_level}</span>`,
+        'No low stock alerts.'
+    );
+
+    renderSimpleList(
+        elements.equipmentActivityList,
+        data.recent_equipment_activity,
+        (log) => {
+            const sign = log.quantity_change > 0 ? '+' : '';
+            const borrower = log.borrower_name ? `<br><span class="muted">Borrower: ${escapeHtml(log.borrower_name)}</span>` : '';
+            const note = log.note ? `<br><span class="muted">${escapeHtml(log.note)}</span>` : '';
+            return `<strong>${escapeHtml(log.item_name)}</strong> <span class="muted">(${escapeHtml(log.action_type)})</span><br>${sign}${log.quantity_change} units${borrower}${note}`;
+        },
+        'No equipment activity yet.'
+    );
+
+    const urgentMatch = data.upcoming_matches.find((match) => {
+        const scheduled = new Date(match.scheduled_at).getTime();
+        const delta = scheduled - Date.now();
+        return delta > 0 && delta <= 24 * 60 * 60 * 1000;
     });
+
+    if (urgentMatch && state.lastReminderMatchId !== urgentMatch.id) {
+        state.lastReminderMatchId = urgentMatch.id;
+        showToast(`Upcoming match: ${urgentMatch.player1_name || 'TBD'} vs ${urgentMatch.player2_name || 'TBD'} at ${formatDateTime(urgentMatch.scheduled_at)}`);
+    }
 }
 
 function renderPlayers() {
-    elements.playerList.innerHTML = '';
+    renderSimpleList(
+        elements.playerList,
+        state.players,
+        (player) => {
+            const statusClass = player.membership_status === 'Paid' ? 'pill' : player.membership_status === 'Partial' ? 'pill warn' : 'pill danger';
+            const verification = player.student_verified ? '<span class="pill">Verified ID</span>' : '<span class="pill danger">Unverified</span>';
+            const history = `${player.wins}W / ${player.losses}L in ${player.matches_played} matches`;
+            const fees = `$${Number(player.membership_fee_paid).toFixed(2)} / $${Number(player.membership_fee_amount).toFixed(2)}`;
+            const preferred = player.preferred_play_times || 'Not set';
+            const rally = player.average_rally_length === null ? 'n/a' : player.average_rally_length;
+            return `<strong>${escapeHtml(player.full_name)}</strong> ${verification} <span class="${statusClass}">${escapeHtml(player.membership_status)}</span><br><span class="muted">${escapeHtml(player.student_id)} | ${escapeHtml(player.email)}${player.phone ? ' | ' + escapeHtml(player.phone) : ''}</span><br><span class="muted">${escapeHtml(player.skill_level)} | Preferred: ${escapeHtml(preferred)}</span><br><span class="muted">Fees: ${fees} | ${history} | Avg rally ${escapeHtml(rally)} | Attendance ${player.attendance_count}</span>`;
+        },
+        'No players registered yet.'
+    );
+}
 
-    if (!state.players.length) {
-        elements.playerList.appendChild(createListItem('<span class="muted">No players registered yet.</span>'));
-        return;
-    }
-
-    state.players.forEach((player) => {
-        elements.playerList.appendChild(
-            createListItem(
-                `<strong>${player.full_name}</strong> (${player.skill_level})<br><span class="muted">${player.email}${
-                    player.phone ? ' | ' + player.phone : ''
-                }</span>`
-            )
-        );
-    });
+function renderPlayerHistory(history) {
+    renderSimpleList(
+        elements.playerHistoryList,
+        history,
+        (match) => {
+            const winner = match.winner_name ? `Winner: ${escapeHtml(match.winner_name)}` : 'Winner pending';
+            return `<strong>${escapeHtml(match.tournament_name)}</strong> <span class="pill">${escapeHtml(match.tournament_format)}</span><br>${escapeHtml(match.player1_name || 'TBD')} vs ${escapeHtml(match.player2_name || 'TBD')}<br><span class="muted">${escapeHtml(match.bracket_stage)} Round ${match.round_number}, Match ${match.match_number} | ${escapeHtml(match.status)}</span><br><span class="muted">${escapeHtml(formatDateTime(match.scheduled_at))}${match.court_name ? ' | ' + escapeHtml(match.court_name) : ''}</span><br><span class="muted">${winner}${match.rally_length ? ' | Avg rally ' + escapeHtml(match.rally_length) : ''}</span>`;
+        },
+        'Select a player to view match history.'
+    );
 }
 
 function renderTournaments() {
-    elements.tournamentList.innerHTML = '';
-
-    if (!state.tournaments.length) {
-        elements.tournamentList.appendChild(createListItem('<span class="muted">No tournaments created yet.</span>'));
-        return;
-    }
-
-    state.tournaments.forEach((tournament) => {
-        elements.tournamentList.appendChild(
-            createListItem(
-                `<strong>${tournament.name}</strong> - ${tournament.event_date}<br><span class="muted">${tournament.status} | ${tournament.participant_count} players | ${tournament.match_count} matches</span>`
-            )
-        );
-    });
+    renderSimpleList(
+        elements.tournamentList,
+        state.tournaments,
+        (tournament) => `<strong>${escapeHtml(tournament.name)}</strong> <span class="pill">${escapeHtml(tournament.format)}</span><br><span class="muted">${escapeHtml(tournament.event_date)}${tournament.venue ? ' | ' + escapeHtml(tournament.venue) : ''}</span><br><span class="muted">${escapeHtml(tournament.status)} | ${tournament.participant_count} players | ${tournament.match_count} matches | ${tournament.scheduled_match_count} scheduled</span>`,
+        'No tournaments created yet.'
+    );
 }
 
 function renderEquipment() {
-    elements.equipmentList.innerHTML = '';
+    renderSimpleList(
+        elements.equipmentList,
+        state.equipment,
+        (item) => `<strong>${escapeHtml(item.item_name)}</strong> <span class="pill">${escapeHtml(item.category)}</span><br><span class="muted">${item.available_quantity}/${item.total_quantity} available | Alert at ${item.reorder_level}</span><br><span class="muted">${escapeHtml(item.condition_status)} | ${escapeHtml(item.storage_location || 'No location')}</span>`,
+        'No equipment items added yet.'
+    );
 
-    if (!state.equipment.length) {
-        elements.equipmentList.appendChild(createListItem('<span class="muted">No equipment items added yet.</span>'));
-        return;
-    }
-
-    state.equipment.forEach((item) => {
-        elements.equipmentList.appendChild(
-            createListItem(
-                `<strong>${item.item_name}</strong> (${item.category})<br><span class="muted">${item.available_quantity}/${item.total_quantity} available | ${item.condition_status} | ${
-                    item.storage_location || 'No location'
-                }</span>`
-            )
-        );
-    });
+    renderSimpleList(
+        elements.equipmentLogList,
+        state.equipmentLogs,
+        (log) => {
+            const actor = log.player_name || log.borrower_name || 'Club desk';
+            return `<strong>${escapeHtml(log.item_name)}</strong> <span class="pill">${escapeHtml(log.action_type)}</span><br><span class="muted">${log.quantity_change} units | ${escapeHtml(actor)}</span><br><span class="muted">${escapeHtml(formatDateTime(log.due_back_at))}</span>${log.note ? `<br><span class="muted">${escapeHtml(log.note)}</span>` : ''}`;
+        },
+        'No borrow or return activity yet.'
+    );
 }
 
-function populateSelect(selectElement, items, mapFn, placeholder = 'Select option') {
+function renderCommunity() {
+    renderSimpleList(
+        elements.eventList,
+        state.events,
+        (event) => `<strong>${escapeHtml(event.title)}</strong> <span class="pill">${escapeHtml(event.event_type)}</span><br><span class="muted">${escapeHtml(formatDateTime(event.start_at))}${event.location ? ' | ' + escapeHtml(event.location) : ''}</span>${event.details ? `<br><span class="muted">${escapeHtml(event.details)}</span>` : ''}`,
+        'No events added yet.'
+    );
+
+    renderSimpleList(
+        elements.discussionList,
+        state.posts,
+        (post) => `<strong>${escapeHtml(post.title)}</strong><br><span class="muted">by ${escapeHtml(post.author_name)} on ${escapeHtml(formatDateTime(post.created_at))}</span><br>${escapeHtml(post.body)}`,
+        'No discussion posts yet.'
+    );
+
+    renderSimpleList(
+        elements.galleryList,
+        state.gallery,
+        (item) => `<strong>${escapeHtml(item.title)}</strong> <span class="pill">${escapeHtml(item.media_type)}</span><br><a class="inline-link" href="${encodeURI(item.media_url)}" target="_blank" rel="noreferrer">Open media</a>`,
+        'No highlights added yet.'
+    );
+
+    renderSimpleList(
+        elements.attendanceList,
+        state.attendance,
+        (entry) => `<strong>${escapeHtml(entry.player_name)}</strong> <span class="pill">${escapeHtml(entry.attendance_status)}</span><br><span class="muted">${escapeHtml(entry.event_title)} | ${escapeHtml(formatDateTime(entry.start_at))}</span>`,
+        'No attendance records yet.'
+    );
+}
+
+function populateSelect(selectElement, items, mapFn, placeholder = 'Select option', optional = false) {
     selectElement.innerHTML = '';
 
     const placeholderOption = document.createElement('option');
     placeholderOption.value = '';
     placeholderOption.textContent = placeholder;
-    placeholderOption.disabled = true;
     placeholderOption.selected = true;
+    placeholderOption.disabled = !optional;
     selectElement.appendChild(placeholderOption);
 
     items.forEach((item) => {
@@ -212,20 +347,24 @@ function populateSelect(selectElement, items, mapFn, placeholder = 'Select optio
 function populateAllSelects() {
     const tournamentMap = (tournament) => ({
         value: String(tournament.id),
-        label: `${tournament.name} (${tournament.event_date})`,
+        label: `${tournament.name} (${tournament.format})`,
+    });
+    const playerMap = (player) => ({
+        value: String(player.id),
+        label: `${player.full_name} (${player.skill_level})`,
     });
 
     populateSelect(elements.entryTournamentSelect, state.tournaments, tournamentMap, 'Choose tournament');
     populateSelect(elements.generateTournamentSelect, state.tournaments, tournamentMap, 'Choose tournament');
+    populateSelect(elements.scheduleTournamentSelect, state.tournaments, tournamentMap, 'Choose tournament');
     populateSelect(elements.resultTournamentSelect, state.tournaments, tournamentMap, 'Choose tournament');
     populateSelect(elements.bracketViewTournamentSelect, state.tournaments, tournamentMap, 'Choose tournament');
 
-    populateSelect(
-        elements.entryPlayerSelect,
-        state.players,
-        (player) => ({ value: String(player.id), label: `${player.full_name} (${player.skill_level})` }),
-        'Choose player'
-    );
+    populateSelect(elements.entryPlayerSelect, state.players, playerMap, 'Choose player');
+    populateSelect(elements.paymentPlayerSelect, state.players, playerMap, 'Choose player');
+    populateSelect(elements.historyPlayerSelect, state.players, playerMap, 'Choose player');
+    populateSelect(elements.borrowPlayerSelect, state.players, playerMap, 'No linked player', true);
+    populateSelect(elements.attendancePlayerSelect, state.players, playerMap, 'Choose player');
 
     populateSelect(
         elements.adjustEquipmentSelect,
@@ -234,15 +373,82 @@ function populateAllSelects() {
         'Choose equipment item'
     );
 
+    populateSelect(
+        elements.attendanceEventSelect,
+        state.events,
+        (event) => ({ value: String(event.id), label: `${event.title} (${formatDateTime(event.start_at)})` }),
+        'Choose event'
+    );
+
+    elements.scheduleMatchSelect.innerHTML = '';
     elements.resultMatchSelect.innerHTML = '';
     elements.resultWinnerSelect.innerHTML = '';
 }
 
+function renderTournamentView(data) {
+    const tournament = data.tournament;
+    const summary = `${tournament.name} | ${tournament.format} | ${tournament.status}${tournament.venue ? ' | ' + tournament.venue : ''}`;
+    elements.bracketSummary.textContent = summary;
+
+    renderSimpleList(
+        elements.tournamentLeaderboardList,
+        data.leaderboard,
+        (entry) => `<strong>${escapeHtml(entry.full_name)}</strong><br><span class="muted">${entry.wins || 0}W / ${entry.losses || 0}L | ${entry.points || 0} pts</span>`,
+        'No leaderboard data yet.'
+    );
+
+    elements.bracketContainer.innerHTML = '';
+    const roundEntries = Object.entries(data.rounds || {});
+
+    if (!roundEntries.length) {
+        elements.bracketContainer.innerHTML = '<p class="muted">No fixtures generated yet for this tournament.</p>';
+        return;
+    }
+
+    roundEntries.forEach(([roundName, matches]) => {
+        const round = document.createElement('div');
+        round.className = 'round';
+
+        const title = document.createElement('h3');
+        title.textContent = roundName;
+        round.appendChild(title);
+
+        matches.forEach((match) => {
+            const node = document.createElement('div');
+            node.className = 'match';
+            const winner = match.winner_name ? `<div class="winner">Winner: ${escapeHtml(match.winner_name)}</div>` : '';
+            const schedule = match.scheduled_at ? `<div class="muted">${escapeHtml(formatDateTime(match.scheduled_at))}${match.court_name ? ' | ' + escapeHtml(match.court_name) : ''}</div>` : '<div class="muted">Not scheduled</div>';
+            const rally = match.rally_length ? `<div class="muted">Avg rally: ${escapeHtml(match.rally_length)} shots</div>` : '';
+            node.innerHTML = `<strong>Match ${match.match_number}</strong> <span class="muted">(${escapeHtml(match.status)})</span><br>${escapeHtml(match.player1_name || 'TBD')} vs ${escapeHtml(match.player2_name || 'TBD')}${schedule}${winner}${rally}`;
+            round.appendChild(node);
+        });
+
+        elements.bracketContainer.appendChild(round);
+    });
+}
+
+function updateWinnerOptions(matchId) {
+    const selected = state.bracketMatches.find((match) => String(match.id) === String(matchId));
+    elements.resultWinnerSelect.innerHTML = '';
+
+    if (!selected) {
+        return;
+    }
+
+    populateSelect(
+        elements.resultWinnerSelect,
+        [
+            { value: selected.player1_id, label: selected.player1_name },
+            { value: selected.player2_id, label: selected.player2_name },
+        ],
+        (entry) => ({ value: String(entry.value), label: entry.label }),
+        'Choose winner'
+    );
+}
+
 async function loadDashboard() {
     const data = await apiGet('api/dashboard.php');
-    renderStats(data.summary);
-    renderLowStock(data.low_stock);
-    renderEquipmentActivity(data.recent_equipment_activity);
+    renderDashboard(data);
 }
 
 async function loadPlayers() {
@@ -260,92 +466,62 @@ async function loadTournaments() {
 async function loadEquipment() {
     const data = await apiGet('api/inventory.php');
     state.equipment = data.equipment;
+    state.equipmentLogs = data.logs;
     renderEquipment();
 }
 
-async function loadBracketView(tournamentId) {
-    const data = await apiGet(`api/tournaments.php?action=bracket&tournament_id=${tournamentId}`);
-    renderBracket(data.rounds);
-    return data;
+async function loadCommunity() {
+    const data = await apiGet('api/community.php');
+    state.events = data.events;
+    state.posts = data.posts;
+    state.gallery = data.gallery;
+    state.attendance = data.attendance;
+    renderCommunity();
 }
 
-function renderBracket(rounds) {
-    elements.bracketContainer.innerHTML = '';
-    const roundEntries = Object.entries(rounds || {});
-
-    if (!roundEntries.length) {
-        elements.bracketContainer.innerHTML = '<p class="muted">No bracket generated yet for this tournament.</p>';
-        return;
-    }
-
-    roundEntries.forEach(([roundName, matches]) => {
-        const round = document.createElement('div');
-        round.className = 'round';
-
-        const title = document.createElement('h3');
-        title.textContent = roundName;
-        round.appendChild(title);
-
-        matches.forEach((match) => {
-            const node = document.createElement('div');
-            node.className = 'match';
-
-            const winner = match.winner_name ? `<div class="winner">Winner: ${match.winner_name}</div>` : '';
-            node.innerHTML = `
-                <strong>Match ${match.match_number}</strong> <span class="muted">(${match.status})</span><br>
-                ${match.player1_name || 'TBD'} vs ${match.player2_name || 'TBD'}
-                ${winner}
-            `;
-
-            round.appendChild(node);
-        });
-
-        elements.bracketContainer.appendChild(round);
-    });
+async function loadPlayerHistory(playerId) {
+    const data = await apiGet(`api/players.php?action=history&player_id=${playerId}`);
+    renderPlayerHistory(data.history);
 }
 
-async function loadResultMatches(tournamentId) {
+async function loadTournamentWorkflowData(tournamentId) {
     const data = await apiGet(`api/tournaments.php?action=bracket&tournament_id=${tournamentId}`);
-    const rounds = Object.values(data.rounds || {}).flat();
+    const matches = Object.values(data.rounds || {}).flat();
 
-    state.bracketMatches = rounds.filter((match) => match.player1_id && match.player2_id && match.status !== 'Completed');
+    state.scheduleMatches = matches.filter((match) => match.player1_id && match.player2_id && match.status !== 'Completed');
+    state.bracketMatches = matches.filter((match) => match.player1_id && match.player2_id && match.status !== 'Completed');
+
+    populateSelect(
+        elements.scheduleMatchSelect,
+        state.scheduleMatches,
+        (match) => ({
+            value: String(match.id),
+            label: `${match.bracket_stage} R${match.round_number} M${match.match_number}: ${match.player1_name} vs ${match.player2_name}`,
+        }),
+        'Choose match'
+    );
 
     populateSelect(
         elements.resultMatchSelect,
         state.bracketMatches,
         (match) => ({
             value: String(match.id),
-            label: `Round ${match.round_number} Match ${match.match_number}: ${match.player1_name} vs ${match.player2_name}`,
+            label: `${match.bracket_stage} R${match.round_number} M${match.match_number}: ${match.player1_name} vs ${match.player2_name}`,
         }),
         'Choose match'
     );
 
     elements.resultWinnerSelect.innerHTML = '';
+    return data;
 }
 
-function updateWinnerOptions(matchId) {
-    const selected = state.bracketMatches.find((match) => String(match.id) === String(matchId));
-    elements.resultWinnerSelect.innerHTML = '';
-
-    if (!selected) {
-        return;
-    }
-
-    const options = [
-        { value: selected.player1_id, label: selected.player1_name },
-        { value: selected.player2_id, label: selected.player2_name },
-    ];
-
-    populateSelect(
-        elements.resultWinnerSelect,
-        options,
-        (entry) => ({ value: String(entry.value), label: entry.label }),
-        'Choose winner'
-    );
+async function loadTournamentView(tournamentId) {
+    const data = await apiGet(`api/tournaments.php?action=bracket&tournament_id=${tournamentId}`);
+    renderTournamentView(data);
 }
 
 async function refreshAll() {
-    await Promise.all([loadDashboard(), loadPlayers(), loadTournaments(), loadEquipment()]);
+    await Promise.all([loadDashboard(), loadPlayers(), loadTournaments(), loadEquipment(), loadCommunity()]);
     populateAllSelects();
 }
 
@@ -367,13 +543,42 @@ function setupTabs() {
 function setupForms() {
     elements.playerForm.addEventListener('submit', async (event) => {
         event.preventDefault();
-        const formData = new FormData(elements.playerForm);
+        const payload = Object.fromEntries(new FormData(elements.playerForm).entries());
 
         try {
-            await apiPost('api/players.php', Object.fromEntries(formData.entries()));
+            await apiPost('api/players.php', payload);
             elements.playerForm.reset();
             await refreshAll();
-            showToast('Player added successfully.');
+            showToast('Player registered.');
+        } catch (error) {
+            showToast(error.message, true);
+        }
+    });
+
+    elements.paymentForm.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const payload = Object.fromEntries(new FormData(elements.paymentForm).entries());
+
+        try {
+            await apiPost('api/players.php', { action: 'record_payment', ...payload });
+            elements.paymentForm.reset();
+            await refreshAll();
+            showToast('Membership payment recorded.');
+        } catch (error) {
+            showToast(error.message, true);
+        }
+    });
+
+    elements.playerHistoryForm.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const playerId = elements.historyPlayerSelect.value;
+        if (!playerId) {
+            showToast('Choose a player first.', true);
+            return;
+        }
+
+        try {
+            await loadPlayerHistory(playerId);
         } catch (error) {
             showToast(error.message, true);
         }
@@ -381,13 +586,10 @@ function setupForms() {
 
     elements.tournamentForm.addEventListener('submit', async (event) => {
         event.preventDefault();
-        const formData = new FormData(elements.tournamentForm);
+        const payload = Object.fromEntries(new FormData(elements.tournamentForm).entries());
 
         try {
-            await apiPost('api/tournaments.php', {
-                action: 'create',
-                ...Object.fromEntries(formData.entries()),
-            });
+            await apiPost('api/tournaments.php', { action: 'create', ...payload });
             elements.tournamentForm.reset();
             await refreshAll();
             showToast('Tournament created.');
@@ -398,13 +600,10 @@ function setupForms() {
 
     elements.entryForm.addEventListener('submit', async (event) => {
         event.preventDefault();
-        const formData = new FormData(elements.entryForm);
+        const payload = Object.fromEntries(new FormData(elements.entryForm).entries());
 
         try {
-            await apiPost('api/tournaments.php', {
-                action: 'register_player',
-                ...Object.fromEntries(formData.entries()),
-            });
+            await apiPost('api/tournaments.php', { action: 'register_player', ...payload });
             elements.entryForm.reset();
             await refreshAll();
             showToast('Player registered to tournament.');
@@ -415,28 +614,36 @@ function setupForms() {
 
     elements.bracketGenerateForm.addEventListener('submit', async (event) => {
         event.preventDefault();
-        const formData = new FormData(elements.bracketGenerateForm);
+        const payload = Object.fromEntries(new FormData(elements.bracketGenerateForm).entries());
 
         try {
-            await apiPost('api/tournaments.php', {
-                action: 'generate_bracket',
-                ...Object.fromEntries(formData.entries()),
-            });
+            await apiPost('api/tournaments.php', { action: 'generate_bracket', ...payload });
             await refreshAll();
-            showToast('Bracket generated.');
+            showToast('Fixtures generated.');
+        } catch (error) {
+            showToast(error.message, true);
+        }
+    });
+
+    elements.scheduleTournamentSelect.addEventListener('change', async (event) => {
+        if (!event.target.value) {
+            return;
+        }
+
+        try {
+            await loadTournamentWorkflowData(event.target.value);
         } catch (error) {
             showToast(error.message, true);
         }
     });
 
     elements.resultTournamentSelect.addEventListener('change', async (event) => {
-        const tournamentId = event.target.value;
-        if (!tournamentId) {
+        if (!event.target.value) {
             return;
         }
 
         try {
-            await loadResultMatches(tournamentId);
+            await loadTournamentWorkflowData(event.target.value);
         } catch (error) {
             showToast(error.message, true);
         }
@@ -446,21 +653,33 @@ function setupForms() {
         updateWinnerOptions(event.target.value);
     });
 
-    elements.resultForm.addEventListener('submit', async (event) => {
+    elements.scheduleForm.addEventListener('submit', async (event) => {
         event.preventDefault();
-        const formData = new FormData(elements.resultForm);
+        const payload = Object.fromEntries(new FormData(elements.scheduleForm).entries());
 
         try {
-            await apiPost('api/tournaments.php', {
-                action: 'record_result',
-                ...Object.fromEntries(formData.entries()),
-            });
+            await apiPost('api/tournaments.php', { action: 'schedule_match', ...payload });
             await refreshAll();
-
-            if (elements.resultTournamentSelect.value) {
-                await loadResultMatches(elements.resultTournamentSelect.value);
+            if (elements.scheduleTournamentSelect.value) {
+                await loadTournamentWorkflowData(elements.scheduleTournamentSelect.value);
             }
+            showToast('Match scheduled.');
+        } catch (error) {
+            showToast(error.message, true);
+        }
+    });
 
+    elements.resultForm.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const payload = Object.fromEntries(new FormData(elements.resultForm).entries());
+
+        try {
+            await apiPost('api/tournaments.php', { action: 'record_result', ...payload });
+            await refreshAll();
+            if (elements.resultTournamentSelect.value) {
+                const data = await loadTournamentWorkflowData(elements.resultTournamentSelect.value);
+                renderTournamentView(data);
+            }
             showToast('Match result recorded.');
         } catch (error) {
             showToast(error.message, true);
@@ -477,7 +696,7 @@ function setupForms() {
         }
 
         try {
-            await loadBracketView(tournamentId);
+            await loadTournamentView(tournamentId);
         } catch (error) {
             showToast(error.message, true);
         }
@@ -485,13 +704,10 @@ function setupForms() {
 
     elements.equipmentForm.addEventListener('submit', async (event) => {
         event.preventDefault();
-        const formData = new FormData(elements.equipmentForm);
+        const payload = Object.fromEntries(new FormData(elements.equipmentForm).entries());
 
         try {
-            await apiPost('api/inventory.php', {
-                action: 'create',
-                ...Object.fromEntries(formData.entries()),
-            });
+            await apiPost('api/inventory.php', { action: 'create', ...payload });
             elements.equipmentForm.reset();
             await refreshAll();
             showToast('Equipment item created.');
@@ -502,16 +718,68 @@ function setupForms() {
 
     elements.equipmentAdjustForm.addEventListener('submit', async (event) => {
         event.preventDefault();
-        const formData = new FormData(elements.equipmentAdjustForm);
+        const payload = Object.fromEntries(new FormData(elements.equipmentAdjustForm).entries());
 
         try {
-            await apiPost('api/inventory.php', {
-                action: 'adjust',
-                ...Object.fromEntries(formData.entries()),
-            });
+            await apiPost('api/inventory.php', { action: 'adjust', ...payload });
             elements.equipmentAdjustForm.reset();
             await refreshAll();
             showToast('Inventory updated.');
+        } catch (error) {
+            showToast(error.message, true);
+        }
+    });
+
+    elements.eventForm.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const payload = Object.fromEntries(new FormData(elements.eventForm).entries());
+
+        try {
+            await apiPost('api/community.php', { action: 'create_event', ...payload });
+            elements.eventForm.reset();
+            await refreshAll();
+            showToast('Club event created.');
+        } catch (error) {
+            showToast(error.message, true);
+        }
+    });
+
+    elements.attendanceForm.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const payload = Object.fromEntries(new FormData(elements.attendanceForm).entries());
+
+        try {
+            await apiPost('api/community.php', { action: 'record_attendance', ...payload });
+            await refreshAll();
+            showToast('Attendance saved.');
+        } catch (error) {
+            showToast(error.message, true);
+        }
+    });
+
+    elements.discussionForm.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const payload = Object.fromEntries(new FormData(elements.discussionForm).entries());
+
+        try {
+            await apiPost('api/community.php', { action: 'create_post', ...payload });
+            elements.discussionForm.reset();
+            await refreshAll();
+            showToast('Discussion post published.');
+        } catch (error) {
+            showToast(error.message, true);
+        }
+    });
+
+    elements.galleryForm.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const payload = Object.fromEntries(new FormData(elements.galleryForm).entries());
+
+        try {
+            await apiPost('api/community.php', { action: 'add_gallery_item', ...payload });
+            elements.galleryForm.reset();
+            await refreshAll();
+            showToast('Gallery item added.');
         } catch (error) {
             showToast(error.message, true);
         }
@@ -524,6 +792,7 @@ function setupForms() {
 
     try {
         await refreshAll();
+        renderPlayerHistory([]);
     } catch (error) {
         showToast(error.message, true);
     }

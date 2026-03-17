@@ -137,6 +137,12 @@ h1 {
     grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
 }
 
+.analytics-grid,
+.player-grid,
+.community-grid {
+    grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+}
+
 .tournament-grid {
     grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
 }
@@ -199,6 +205,7 @@ h1 {
 
 input,
 select,
+textarea,
 button {
     border: 1px solid var(--line);
     border-radius: 10px;
@@ -207,8 +214,14 @@ button {
 }
 
 input,
-select {
+select,
+textarea {
     background: white;
+}
+
+textarea {
+    resize: vertical;
+    min-height: 96px;
 }
 
 button {
@@ -239,8 +252,38 @@ button:hover {
     line-height: 1.35;
 }
 
+.list-item strong {
+    font-family: "Sora", sans-serif;
+}
+
 .muted {
     color: var(--ink-muted);
+}
+
+.section-note {
+    margin: 0 0 12px;
+}
+
+.pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: rgba(15, 138, 95, 0.1);
+    color: var(--accent-strong);
+    font-size: 0.78rem;
+    font-weight: 700;
+}
+
+.pill.warn {
+    background: rgba(239, 125, 60, 0.16);
+    color: #a65420;
+}
+
+.pill.danger {
+    background: rgba(185, 65, 47, 0.12);
+    color: var(--danger);
 }
 
 .bracket {
@@ -273,6 +316,21 @@ button:hover {
 .winner {
     color: var(--accent-strong);
     font-weight: 700;
+}
+
+.leaderboard-strip {
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    margin-top: 12px;
+}
+
+.inline-link {
+    color: var(--accent-strong);
+    text-decoration: none;
+    font-weight: 600;
+}
+
+.inline-link:hover {
+    text-decoration: underline;
 }
 
 .toast {
@@ -319,7 +377,8 @@ button:hover {
 
     button,
     input,
-    select {
+    select,
+    textarea {
         width: 100%;
     }
 
