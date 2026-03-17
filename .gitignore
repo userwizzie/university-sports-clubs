@@ -1,0 +1,11 @@
+# OS files
+Thumbs.db
+.DS_Store
+
+# Runtime and temporary files
+*.log
+*.tmp
+
+# Local database files
+/data/*.sqlite
+/data/*.db
